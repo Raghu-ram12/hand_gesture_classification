@@ -206,7 +206,14 @@ async function startCamera() {
     setStatus("");
     requestAnimationFrame(loop);
   } catch (err) {
-    setStatus("Could not start. Allow camera access, and open this page from localhost or https.", true);
+    const name = err && err.name;
+    let msg;
+    if (name === "NotAllowedError") msg = "Camera access is blocked. Click the lock icon in the address bar, allow the camera, then reload.";
+    else if (name === "NotFoundError") msg = "No camera found on this device.";
+    else if (name === "NotReadableError") msg = "Another app or tab is using the camera. Close it and try again.";
+    else msg = "Could not load the model or camera.";
+    setStatus(msg + " (" + (name || "Error") + ": " + (err && err.message ? err.message : String(err)) + ")", true);
+    console.error(err);
   }
   toggle.disabled = false;
 }
@@ -243,4 +250,4 @@ $("file").addEventListener("change", async e => {
 });
 </script>
 </body>
-</html>
+</html> 
