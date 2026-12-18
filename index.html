@@ -155,7 +155,8 @@ function clearMedia() {
 async function loadModel() {
   if (model) return;
   setStatus("Loading model...");
-  model = await tmImage.load("model.json", "metadata.json");
+ const base = new window.URL(".", window.location.href).href;
+ model = await tmImage.load(base + "model.json", base + "metadata.json");
   const bars = $("bars");
   model.getClassLabels().forEach(label => {
     const row = document.createElement("div");
