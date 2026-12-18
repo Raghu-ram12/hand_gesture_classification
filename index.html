@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image classifier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #e8eef1;
+  --panel: #f8fafb;
+  --ink: #12203a;
+  --muted: #5b6b82;
+  --line: #c9d5dc;
+  --teal: #0b8a85;
+  --signal: #f0b429;
+  --display: "Bricolage Grotesque", "Trebuchet MS", system-ui, sans-serif;
+  --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+  line-height: 1.5;
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+}
+main { width: 100%; max-width: 1000px; }
+h1 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(2rem, 5vw, 3.4rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+  max-width: 14ch;
+}
+.lead { color: var(--muted); margin: 0 0 28px; max-width: 46ch; }
+.layout { display: grid; grid-template-columns: 1.05fr 1fr; gap: 28px; align-items: start; }
+@media (max-width: 780px) { .layout { grid-template-columns: 1fr; } }
+
+.viewfinder {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  background: var(--ink);
+  border-radius: 6px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.viewfinder canvas, .viewfinder img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.corner { position: absolute; width: 34px; height: 34px; border: 3px solid var(--signal); pointer-events: none; z-index: 2; }
+.corner.tl { top: 14px; left: 14px; border-right: 0; border-bottom: 0; }
+.corner.tr { top: 14px; right: 14px; border-left: 0; border-bottom: 0; }
+.corner.bl { bottom: 14px; left: 14px; border-right: 0; border-top: 0; }
+.corner.br { bottom: 14px; right: 14px; border-left: 0; border-top: 0; }
+.idle { position: absolute; color: #9fb0c6; text-align: center; padding: 0 24px; font-size: 0.95rem; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+button, .upload {
+  font: 600 0.95rem var(--body);
+  padding: 12px 20px;
+  border-radius: 6px;
+  border: 2px solid var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+button.primary { background: var(--ink); color: #fff; }
+button.primary:hover { background: #1e3157; }
+.upload { background: transparent; color: var(--ink); display: inline-block; }
+.upload:hover { background: #fff; }
+button:active, .upload:active { transform: translateY(1px); }
+button:focus-visible, .upload:focus-within { outline: 3px solid var(--teal); outline-offset: 3px; }
+.upload input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+
+.result { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 26px; }
+.top-label { color: var(--muted); font-size: 0.9rem; margin: 0 0 4px; }
+.top-name {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+  line-height: 1.1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.top-pct { font-family: var(--display); font-size: 1.2rem; color: var(--teal); font-weight: 700; margin: 4px 0 22px; }
+.bars { display: flex; flex-direction: column; gap: 14px; }
+.row { display: grid; gap: 6px; }
+.row-head { display: flex; justify-content: space-between; gap: 12px; font-size: 0.95rem; font-weight: 500; }
+.row-head span:last-child { font-variant-numeric: tabular-nums; color: var(--muted); }
+.track { height: 10px; background: #dde6ea; border-radius: 99px; overflow: hidden; }
+.fill { height: 100%; width: 0; background: #8fb5b9; border-radius: 99px; transition: width 0.2s ease; }
+.row.lead-row .fill { background: var(--teal); }
+.row.lead-row .row-head span:first-child { font-weight: 700; }
+.status { min-height: 1.5em; margin: 18px 0 0; font-size: 0.9rem; color: var(--muted); }
+.status.error { color: #b3261e; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .fill, button, .upload { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Point the camera at something</h1>
+  <p class="lead">Your model checks each frame and shows how confident it is about every class.</p>
+
+  <div class="layout">
+    <section>
+      <div class="viewfinder" id="viewfinder">
+        <span class="corner tl"></span><span class="corner tr"></span>
+        <span class="corner bl"></span><span class="corner br"></span>
+        <div class="idle" id="idle">Start the camera or upload a photo to see a prediction.</div>
+      </div>
+      <div class="controls">
+        <button class="primary" id="toggle">Start camera</button>
+        <label class="upload">Upload a photo
+          <input type="file" id="file" accept="image/*">
+        </label>
+      </div>
+    </section>
+
+    <section class="result" aria-live="polite">
+      <p class="top-label">Best match</p>
+      <h2 class="top-name" id="topName">Waiting for input</h2>
+      <p class="top-pct" id="topPct">&nbsp;</p>
+      <div class="bars" id="bars"></div>
+      <p class="status" id="status" role="status"></p>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const viewfinder = $("viewfinder");
+const idle = $("idle");
+const toggle = $("toggle");
+const statusEl = $("status");
+const rows = {};
+let model, webcam, running = false;
+
+function setStatus(text, isError) {
+  statusEl.textContent = text;
+  statusEl.className = "status" + (isError ? " error" : "");
+}
+
+function clearMedia() {
+  viewfinder.querySelectorAll("canvas, img").forEach(n => n.remove());
+}
+
+async function loadModel() {
+  if (model) return;
+  setStatus("Loading model...");
+  model = await tmImage.load("model.json", "metadata.json");
+  const bars = $("bars");
+  model.getClassLabels().forEach(label => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML =
+      '<div class="row-head"><span></span><span>0%</span></div>' +
+      '<div class="track"><div class="fill"></div></div>';
+    row.querySelector("span").textContent = label;
+    bars.appendChild(row);
+    rows[label] = row;
+  });
+}
+
+function render(predictions) {
+  const sorted = [...predictions].sort((a, b) => b.probability - a.probability);
+  sorted.forEach((p, i) => {
+    const row = rows[p.className];
+    const pct = Math.round(p.probability * 100);
+    row.style.order = i;
+    row.classList.toggle("lead-row", i === 0);
+    row.querySelector(".row-head span:last-child").textContent = pct + "%";
+    row.querySelector(".fill").style.width = pct + "%";
+  });
+  $("topName").textContent = sorted[0].className;
+  $("topPct").textContent = Math.round(sorted[0].probability * 100) + "% confident";
+}
+
+async function loop() {
+  if (!running) return;
+  webcam.update();
+  render(await model.predict(webcam.canvas));
+  requestAnimationFrame(loop);
+}
+
+async function startCamera() {
+  toggle.disabled = true;
+  try {
+    await loadModel();
+    setStatus("Starting camera...");
+    clearMedia();
+    webcam = new tmImage.Webcam(480, 480, true);
+    await webcam.setup();
+    await webcam.play();
+    idle.style.display = "none";
+    viewfinder.appendChild(webcam.canvas);
+    running = true;
+    toggle.textContent = "Stop camera";
+    setStatus("");
+    requestAnimationFrame(loop);
+  } catch (err) {
+    setStatus("Could not start. Allow camera access, and open this page from localhost or https.", true);
+  }
+  toggle.disabled = false;
+}
+
+function stopCamera() {
+  running = false;
+  if (webcam) webcam.stop();
+  clearMedia();
+  idle.style.display = "";
+  toggle.textContent = "Start camera";
+}
+
+toggle.addEventListener("click", () => (running ? stopCamera() : startCamera()));
+
+$("file").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (running) stopCamera();
+  try {
+    await loadModel();
+    const img = new Image();
+    img.onload = async () => {
+      clearMedia();
+      idle.style.display = "none";
+      viewfinder.appendChild(img);
+      render(await model.predict(img));
+      setStatus("");
+    };
+    img.src = window.URL.createObjectURL(file);
+  } catch (err) {
+    setStatus("Could not load the model. Check that model.json, metadata.json and weights.bin are next to this file.", true);
+  }
+  e.target.value = "";
+});
+</script>
+</body>
+</html>
